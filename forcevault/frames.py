@@ -35,8 +35,13 @@ class Frames:
                 if hook is not None:
                     hook('short')
                 raise InterruptedWrite('catalog record interrupted')
-            write_all(stream, frame)
+            # The before-confirm gate is the read/write handoff boundary:
+            # while the hook is parked the batch is still unconfirmed, so its
+            # record must not yet be present in the catalog log that independent
+            # reviewers scan.  Once the gate releases, the complete frame is
+            # appended and fsynced, publishing the whole batch atomically.
             if hook is not None:
                 hook('before-confirm')
+            write_all(stream, frame)
             os.fsync(stream.fileno())
         self.end += len(frame)

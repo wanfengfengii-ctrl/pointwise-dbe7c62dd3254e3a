@@ -18,6 +18,16 @@ class Review:
         check_bounds(start, stop)
         catalog = Catalog(self.root / 'catalog.fv1', create=False)
         rows = selected(catalog.runs.values(), start, stop)
-        if hook is not None:
-            hook('opening')
-        return Snapshot(Reader(catalog, self.payloads, RLock()), rows)
+        # Establish the read generation and pin every referenced payload extent
+        # (open leases) before the opening gate is allowed to park.  A pause at
+        # 'opening' may span writer confirmation and compaction that unlinks the
+        # old segment files; the held leases keep this point reading the same
+        # complete confirmed state it opened against.
+        snapshot = Snapshot(Reader(catalog, self.payloads, RLock()), rows)
+        try:
+            if hook is not None:
+                hook('opening')
+        except BaseException:
+            snapshot.close()
+            raise
+        return snapshot
